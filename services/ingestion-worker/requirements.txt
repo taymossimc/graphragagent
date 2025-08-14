@@ -1,0 +1,6 @@
+rq==1.16.2
+redis==5.0.4
+requests==2.32.3
+pydantic==2.7.3
+openai==1.35.7
+neo4j==5.22.0

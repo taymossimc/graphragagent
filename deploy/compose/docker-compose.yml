@@ -1,0 +1,129 @@
+version: "3.9"
+
+services:
+  gateway:
+    image: traefik:v3.0
+    command:
+      - --api.insecure=true
+      - --providers.docker=true
+      - --entrypoints.web.address=:8080
+    ports:
+      - "8088:8080"
+    networks: [rag]
+    depends_on: [api]
+
+  api:
+    build: ../../services/api
+    environment:
+      - DATABASE_URL=postgresql+psycopg://rag:rag@postgres:5432/rag
+      - REDIS_URL=redis://redis:6379/0
+      - OBJECT_STORE_ENDPOINT=http://minio:9000
+      - OBJECT_STORE_ACCESS_KEY=minio
+      - OBJECT_STORE_SECRET_KEY=minio123
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=neo4j_password
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+      - JWT_PUBLIC_KEY=${JWT_PUBLIC_KEY}
+    ports:
+      - "8010:8000"
+    depends_on: [postgres, redis, neo4j, minio]
+    networks: [rag]
+
+  orchestrator:
+    build: ../../services/orchestrator
+    environment:
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=neo4j_password
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+      - REDIS_URL=redis://redis:6379/0
+    depends_on: [redis, neo4j]
+    networks: [rag]
+    ports:
+      - "8110:8100"
+
+  ingestion-worker:
+    build: ../../services/ingestion-worker
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - OBJECT_STORE_ENDPOINT=http://minio:9000
+      - OBJECT_STORE_ACCESS_KEY=minio
+      - OBJECT_STORE_SECRET_KEY=minio123
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=neo4j_password
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+    depends_on: [redis, minio, neo4j]
+    networks: [rag]
+
+  scheduler:
+    build: ../../services/scheduler
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on: [redis]
+    networks: [rag]
+
+  billing-webhooks:
+    build: ../../services/billing-webhooks
+    environment:
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+    networks: [rag]
+
+  neo4j:
+    image: neo4j:5.20.0
+    environment:
+      - NEO4J_AUTH=neo4j/neo4j_password
+      - NEO4J_server_memory_pagecache_size=1G
+      - NEO4J_server_memory_heap_initial__size=1G
+      - NEO4J_server_memory_heap_max__size=2G
+      - NEO4J_dbms_security_auth__enabled=true
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+    networks: [rag]
+
+  postgres:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=rag
+      - POSTGRES_PASSWORD=rag
+      - POSTGRES_DB=rag
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks: [rag]
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    networks: [rag]
+
+  minio:
+    image: minio/minio:RELEASE.2024-07-13T01-46-15Z
+    command: server /data --console-address :9001
+    environment:
+      - MINIO_ROOT_USER=minio
+      - MINIO_ROOT_PASSWORD=minio123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    networks: [rag]
+
+networks:
+  rag: {}
+
+volumes:
+  neo4j_data: {}
+  pg_data: {}
+  minio_data: {}
